@@ -1,0 +1,17 @@
+{
+  "name": "radio-drill",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "NATOフォネティック・モールス・航空無線の毎日ドリル（静的PWA）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0",
+    "vitest": "^3.2.0"
+  }
+}
