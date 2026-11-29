@@ -9,9 +9,13 @@ import { NATO } from './data/nato.js';
 import { TERMS, CATS } from './data/phraseology.js';
 import { playMorse, stopMorse, toneOn } from './audio.js';
 import { speak, ttsAvailable } from './tts.js';
+import { createSync } from './sync.js';
 
 const store = createStore(window.localStorage);
+const sync = createSync({ store, storage: window.localStorage });
 const DEFS = allDefs();
+let inSession = false;
+let screen = 'other'; // 'home' のときだけ同期後に描画し直す
 const app = document.getElementById('app');
 let cleanup = () => {};
 
@@ -22,6 +26,7 @@ const morseOpts = () => { const s = store.settings(); return { wpm: s.wpm, farns
 
 /* ---------- 共通レイアウト ---------- */
 function shell(active, title, ...content) {
+  screen = 'other';
   cleanup(); cleanup = () => {}; stopMorse();
   const tab = (id, icon, label) => h('a', { href: `#${id}`, class: active === id ? 'on' : '' }, h('b', {}, icon), label);
   clear(app).append(
@@ -62,6 +67,7 @@ function viewHome() {
     h('h2', {}, '直近14日の回答数'),
     h('div', { class: 'card' }, h('div', { class: 'hist' }, ...hist.map((n) => h('span', { class: n ? '' : 'z', style: { height: `${Math.max(4, (n / maxH) * 100)}%` }, title: `${n}` })))),
   );
+  screen = 'home';
 }
 
 /* ---------- セッション ---------- */
@@ -69,6 +75,7 @@ function startSession(decks) {
   const s = store.settings();
   const ids = buildSession({ defs: DEFS, cards: store.state.cards, today: dayKey(), size: s.size, newPerDay: s.newPerDay, newToday: store.todayLog().newCards, decks: decks || s.decks });
   if (!ids.length) { alert('出せるカードがなかったよ（設定でデッキを確認してね）'); return; }
+  inSession = true;
   const queue = ids.map((def) => ({ def, retry: false }));
   const total = ids.length;
   const res = { correct: 0, wrong: [], byDeck: {} };
@@ -89,6 +96,8 @@ function startSession(decks) {
   };
   const finish = () => {
     store.endSession();
+    inSession = false;
+    sync.schedule();
     const pct = Math.round((res.correct / total) * 100);
     shell('home', 'おつかれ！',
       h('div', { class: 'card q' },
@@ -219,7 +228,7 @@ function ask(item, idx, total, qlen, done) {
   document.addEventListener('keydown', (e) => { if (answered && (e.key === 'Enter' || e.key === ' ') && document.activeElement?.id !== 'next') { e.preventDefault(); document.getElementById('next')?.click(); } }, { signal: ac.signal });
 
   shell('home', 'ドリル',
-    h('div', { class: 'qhead' }, h('span', {}, q.label), h('span', {}, `${Math.min(idx + 1, qlen)} / ${qlen}${item.retry ? '（復習）' : ''}`), h('button', { class: 'ghost small', style: { minHeight: '28px', padding: '2px 8px' }, onClick: () => { if (confirm('中断してホームに戻る？（ここまでの記録は残るよ）')) { ac.abort(); viewHome(); } } }, '✕')),
+    h('div', { class: 'qhead' }, h('span', {}, q.label), h('span', {}, `${Math.min(idx + 1, qlen)} / ${qlen}${item.retry ? '（復習）' : ''}`), h('button', { class: 'ghost small', style: { minHeight: '28px', padding: '2px 8px' }, onClick: () => { if (confirm('中断してホームに戻る？（ここまでの記録は残るよ）')) { ac.abort(); inSession = false; sync.schedule(); viewHome(); } } }, '✕')),
     h('div', { class: 'prog' }, h('i', { style: { width: `${(idx / qlen) * 100}%` } })),
     body, fbBox);
   cleanup = () => ac.abort();
@@ -281,6 +290,8 @@ function viewSettings() {
       h('label', { class: 'f' }, 'テーマ', h('select', { onChange: (e) => { store.setSettings({ theme: e.target.value }); applyTheme(); } },
         ...[['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']].map(([v, l]) => h('option', { value: v, selected: s.theme === v }, l)))),
       h('label', { class: 'f' }, `回答後に英語を読み上げ（TTS）${ttsAvailable() ? '' : '※この端末は非対応'}`, chk('tts'))),
+    h('h2', {}, 'Gist同期（複数端末）'),
+    gistCard(),
     h('h2', {}, 'バックアップ'),
     h('div', { class: 'card' },
       h('div', { class: 'row' },
@@ -292,6 +303,47 @@ function viewSettings() {
       h('div', { class: 'small mute', style: { marginTop: '6px' } }, '進捗はこの端末のブラウザ（localStorage）にだけ保存されるよ。機種変更やブラウザのデータ削除の前に書き出しておこう。'),
       h('button', { class: 'ghost', style: { marginTop: '8px', color: 'var(--ng)' }, onClick: () => { if (confirm('進捗を全部消す？元に戻せないよ')) { store.reset(); viewSettings(); } } }, '進捗をリセット')),
     h('p', { class: 'center small' }, h('a', { href: '#credits' }, '出典・クレジット')));
+}
+
+
+/* ---------- Gist同期カード ---------- */
+function gistCard() {
+  const st0 = sync.status();
+  const statusEl = h('div', { class: 'small', style: { marginTop: '6px' } });
+  const idBox = h('input', { type: 'text', placeholder: '空のままなら新しいGistを作るよ', value: st0.gistId, autocomplete: 'off', spellcheck: false });
+  const tokenBox = h('input', { type: 'password', placeholder: st0.configured ? '（設定済み・変更するときだけ入力）' : 'github_pat_… / ghp_…', autocomplete: 'off', spellcheck: false });
+  const fmt = (t) => new Date(t).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const showStatus = (st) => {
+    idBox.value = st.gistId || idBox.value;
+    statusEl.style.color = st.lastError ? 'var(--ng)' : 'var(--mute)';
+    statusEl.textContent = st.busy ? '同期中…'
+      : st.lastError ? `⚠ ${st.lastError}`
+      : st.offline ? '📴 オフラインのため同期できなかったよ（次に開いたときや、つながったときに再試行）'
+      : st.lastSync ? `✅ 最終同期 ${fmt(st.lastSync)}`
+      : st.configured ? 'まだ同期していないよ' : 'トークンを入れると同期できるよ';
+  };
+  showStatus(st0);
+  const off = sync.onChange((st) => { if (!statusEl.isConnected) return off(); showStatus(st); });
+  const save = () => { sync.configure({ token: tokenBox.value || undefined, gistId: idBox.value }); tokenBox.value = ''; tokenBox.placeholder = '（設定済み・変更するときだけ入力）'; };
+  return h('div', { class: 'card' },
+    h('div', { class: 'small mute' }, '進捗を GitHub の非公開Gist（secret gist）に保存して、端末どうしでそろえるよ。'),
+    h('label', { class: 'f', style: { gridTemplateColumns: '1fr' } }, 'GitHubトークン', tokenBox),
+    h('label', { class: 'f', style: { gridTemplateColumns: '1fr' } }, 'Gist ID（2台目以降は1台目のIDを貼る）', idBox),
+    h('div', { class: 'row', style: { marginTop: '8px' } },
+      h('button', { class: 'primary grow', onClick: async () => { save(); await sync.syncNow(); } }, '保存して今すぐ同期'),
+      h('button', { onClick: () => { sync.disconnect(); tokenBox.value = ''; tokenBox.placeholder = 'github_pat_… / ghp_…'; } }, '解除')),
+    h('div', { class: 'row', style: { marginTop: '8px' } },
+      h('button', { class: 'grow', onClick: () => idBox.value && navigator.clipboard?.writeText(idBox.value).then(() => alert('Gist IDをコピーしたよ')).catch(() => {}) }, 'Gist IDをコピー')),
+    statusEl,
+    h('details', { class: 'small', style: { marginTop: '8px' } }, h('summary', {}, 'トークンの作り方'),
+      h('ol', { class: 'cr' },
+        h('li', {}, h('a', { href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener' }, 'GitHubのトークン作成ページ'), 'を開く'),
+        h('li', {}, 'Token name は「radio-drill」など、Expiration は好きな期間（長めがラク）'),
+        h('li', {}, 'Repository access は「Public repositories」でOK（Gistには関係ないよ）'),
+        h('li', {}, 'Permissions → Account permissions → ', h('b', {}, 'Gists: Read and write'), ' にする'),
+        h('li', {}, 'Generate token で出たトークンをコピーして、上の欄に貼る（クラシックトークンなら gist スコープだけ）')),
+      h('p', {}, '🔒 トークンはこの端末のブラウザ（localStorage）にだけ保存されて、サーバーや書き出しJSONには入らないよ。Gist内には進捗だけが入る。端末ごとに入力が必要。'),
+      h('p', {}, '同期は「取得 → マージ → 書き戻し」。カードごとに新しく更新された方を採用するよ。アプリを開いたとき・セット終了後・ボタンで実行。')));
 }
 
 /* ---------- クレジット ---------- */
@@ -325,6 +377,16 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 route();
+
+// 自動同期: 起動時 / 画面に戻ったとき（前回から5分以上）。同期でホームの数字が変わったら描画し直す
+sync.onChange((st) => {
+  if (st.busy || inSession) return;
+  if (screen === 'home') viewHome();
+});
+sync.syncNow();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !inSession && Date.now() - sync.status().lastSync > 5 * 60 * 1000) sync.syncNow();
+});
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

@@ -25,7 +25,7 @@ export function gradeFrom(correct, ms = 0) {
 }
 
 /** q: 0-5。返り値は新しいカード状態（元は変更しない） */
-export function review(card, q, today) {
+export function review(card, q, today, now = Date.now()) {
   const c = { ...card };
   if (q < 3) {
     c.reps = 0;
@@ -38,7 +38,16 @@ export function review(card, q, today) {
   c.ef = Math.max(1.3, +(c.ef + 0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)).toFixed(4));
   c.due = addDays(today, c.interval);
   c.last = today;
+  c.updatedAt = now;
   return c;
+}
+
+/** カードの最終更新時刻(ms)。updatedAt の無い旧データは last の日付末尾で代用 */
+export function cardTime(c) {
+  if (!c) return 0;
+  if (Number.isFinite(c.updatedAt)) return c.updatedAt;
+  const t = c.last ? Date.parse(`${c.last}T23:59:59`) : 0;
+  return Number.isFinite(t) ? t : 0;
 }
 
 export const isDue = (card, today) => !!card && card.due !== null && card.due <= today;

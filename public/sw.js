@@ -1,5 +1,5 @@
 // オフライン用: 同一オリジンのGETをキャッシュ（stale-while-revalidate）。ページ遷移はindex.htmlにフォールバック。
-const CACHE = 'radio-drill-v1';
+const CACHE = 'radio-drill-v2';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.webmanifest', './icon.svg'])).then(() => self.skipWaiting()));

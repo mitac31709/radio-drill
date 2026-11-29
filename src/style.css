@@ -83,8 +83,8 @@ details.term summary { cursor: pointer; display: flex; gap: 8px; align-items: ba
 details.term summary b { min-width: 9em; }
 label.f { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 label.f:last-child { border: 0; }
-input[type='number'], input[type='text'], select, textarea { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; width: 90px; }
-input[type='text'], textarea { width: 100%; }
+input[type='number'], input[type='text'], input[type='password'], select, textarea { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; width: 90px; }
+input[type='text'], input[type='password'], textarea { width: 100%; }
 input[type='range'] { width: 150px; }
 a { color: var(--acc); }
 ul.cr { padding-left: 1.2em; } ul.cr li { margin: 6px 0; }

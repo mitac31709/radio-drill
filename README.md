@@ -8,6 +8,7 @@ NATOフォネティック・モールス信号・航空無線用語の毎日ド�
 - モールス音: Web Audio、WPM / Farnsworth 調整
 - 読み上げ: speechSynthesis（任意）
 - JSON の書き出し / 読み込み
+- 複数端末の進捗同期: GitHub の非公開Gist（設定 → Gist同期）。カードごとに更新時刻が新しい方を採用してマージ。トークンは端末の localStorage のみ
 
 ## 開発
 
